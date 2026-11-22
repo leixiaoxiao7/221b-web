@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { PERSONAS } from './personas.js'
+import { PERSONAS, API_PERSONAS } from './personas.js'
 import * as api from './api.js'
 import { saveToken } from './session.js'
 
@@ -58,7 +58,7 @@ function loginPasted() {
     <p class="muted">登录页 · {{ apiStatus }}</p>
 
     <section>
-      <h2>演示身份</h2>
+      <h2>演示身份（数据库 4 角色）</h2>
       <div class="personas">
         <button
           v-for="p in PERSONAS"
@@ -66,7 +66,8 @@ function loginPasted() {
           type="button"
           @click="loginPersona(p)"
         >
-          {{ p.label }}
+          <span class="p-label">{{ p.label }}</span>
+          <span class="p-desc">{{ p.desc }}</span>
         </button>
       </div>
       <p v-if="devLoginMissing" class="hint">
@@ -75,11 +76,29 @@ function loginPasted() {
     </section>
 
     <section>
+      <h2>API 接入身份</h2>
+      <div class="personas">
+        <button
+          v-for="p in API_PERSONAS"
+          :key="p.id"
+          type="button"
+          @click="loginPersona(p)"
+        >
+          <span class="p-label">{{ p.label }}</span>
+          <span class="p-desc">{{ p.desc }}</span>
+        </button>
+      </div>
+      <p class="hint">
+        ingestor 只用于告警灌入接口，不在数据库 roles 表的 4 个角色内；登录后看不到案件列表是预期行为。
+      </p>
+    </section>
+
+    <section>
       <h2>粘贴 JWT</h2>
       <textarea
         v-model="pasted"
         rows="4"
-        placeholder="go run ./cmd/devtoken -sub alice -roles analyst,mlro -tenant bank-hk-01"
+        placeholder="go run ./cmd/devtoken -type jwt -user analyst_david -tenant bank-hk-01 -roles analyst -secret dev"
       />
       <button type="button" class="primary" @click="loginPasted">使用令牌登录</button>
     </section>
@@ -104,6 +123,18 @@ function loginPasted() {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+.personas button {
+  text-align: left;
+}
+.p-label {
+  display: block;
+}
+.p-desc {
+  display: block;
+  font-size: 0.8rem;
+  color: #666;
+  margin-top: 0.15rem;
 }
 button {
   cursor: pointer;

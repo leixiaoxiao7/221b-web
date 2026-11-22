@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import Login from './Login.vue'
 import CaseList from './CaseList.vue'
 import CaseDetail from './CaseDetail.vue'
@@ -12,17 +12,32 @@ import {
   resetAllOnUserSwitch,
   resetCaseState,
   clearError,
+  PAGE_SIZE,
 } from './session.js'
 import { visibleActions } from './actions.js'
-import { connectWatchCase } from './sse.js'
+import { connectWatchCase, resetSSEState } from './sse.js'
 
 const loggedIn = ref(false)
-const caseDetailRef = shallowRef(null)
 const sseAbort = shallowRef(null)
 const pendingCaseAbort = shallowRef(null)
 
 const reviewRec = ref('STR')
 const approveDecision = ref('APPROVE')
+const reviewNote = ref('')
+const approveNote = ref('')
+
+// 表单状态上移到 App：TabTrace 只做展示，runTrace/runSearch 直接读这里的响应式对象。
+const traceForm = reactive({
+  from_account: 'HK001',
+  to_account: 'TH004',
+  since: '2026-03-15T00:00:00+08:00',
+  until: '2026-03-16T00:00:00+08:00',
+  min_amount_minor: '',
+  currency: '',
+  max_hops: 4,
+  max_paths: 20,
+})
+const searchName = reactive({ value: '张伟' })
 
 const actions = computed(() => visibleActions(session.claims, session.caseDoc))
 
@@ -41,6 +56,7 @@ onMounted(() => {
 function abortSSE() {
   sseAbort.value?.abort()
   sseAbort.value = null
+  resetSSEState()
 }
 
 function abortPendingCase() {
@@ -54,6 +70,10 @@ function mapError(err) {
     return
   }
   const { status, reason, message } = err
+  if (status === 501) {
+    session.error = '该功能待 Go 就绪'
+    return
+  }
   switch (reason) {
     case 'FORBIDDEN_CASE':
       session.error = '无权查看该案件'
@@ -64,18 +84,44 @@ function mapError(err) {
       session.error = message || '需要相应角色'
       break
     case 'FOUR_EYES_VIOLATION':
-      session.error = '四眼：提交人不能批准自己'
+      session.error = '四眼原则：提交人不能批准自己的复核'
       break
     case 'CASE_NOT_FOUND':
       session.error = '案件不存在或不可见'
       session.graph = null
       session.caseDoc = null
       break
-  case 'AGENT_UNAVAILABLE':
+    case 'AGENT_UNAVAILABLE':
+      session.error = 'Agent 服务不可用'
       session.events.push({ _kind: 'system', text: message || 'Agent 不可用', tone: 'bad' })
       break
+    case 'ILLEGAL_STATE_TRANSITION':
+      session.error = '状态转换不合法'
+      break
+    case 'CASE_VERSION_CONFLICT':
+      session.error = '案件版本冲突，请刷新'
+      break
+    case 'QUERY_BUDGET_EXCEEDED':
+      session.error = '查询预算超限，请减小 hops/paths 参数'
+      break
+    case 'HIT_NOT_FOUND':
+      session.error = '命中记录不存在'
+      break
+    case 'INVALID_ALERT':
+      session.error = '告警数据无效'
+      break
+    case 'RADIX_UNAVAILABLE':
+      session.error = '外部检索暂不可用'
+      break
+    case 'INTERNAL':
+      session.error = '服务暂不可用（Go 接线中）'
+      break
     default:
-      session.error = message || reason || `HTTP ${status}`
+      if (status === 500) {
+        session.error = '服务暂不可用（Go 接线中）'
+      } else {
+        session.error = message || reason || `HTTP ${status}`
+      }
   }
 }
 
@@ -88,13 +134,34 @@ async function onLoggedIn() {
 async function refreshCases() {
   if (!session.token) return
   try {
-    const res = await api.listCases(session.token)
+    const res = await api.listCases(session.token, {
+      state: session.stateFilter || undefined,
+      pageSize: PAGE_SIZE,
+      pageToken: session.casePage.token || undefined,
+    })
     session.cases = res.cases || []
+    session.casePage.next = res.next_page_token ?? res.nextPageToken ?? ''
     clearError()
   } catch (err) {
     session.cases = []
+    session.casePage.next = ''
     mapError(err)
   }
+}
+
+function onFilterChange() {
+  session.casePage.token = ''
+  session.casePage.next = ''
+  refreshCases()
+}
+
+// page_token 是数字 offset 串（服务端 investigation.go 的 offset 分页）。
+function goPage(delta) {
+  const cur = Number(session.casePage.token) || 0
+  const target = cur + delta * PAGE_SIZE
+  if (target < 0 || target === cur) return
+  session.casePage.token = String(target)
+  refreshCases()
 }
 
 async function selectCase(caseId) {
@@ -111,22 +178,34 @@ async function selectCase(caseId) {
     const doc = await api.getCase(session.token, caseId)
     if (ac.signal.aborted) return
     session.caseDoc = doc
+  } catch (err) {
+    if (ac.signal.aborted) return
+    mapError(err)
+    return // 403 / 404：卷宗拿不到，不拉图、不开流
+  } finally {
+    if (pendingCaseAbort.value === ac) pendingCaseAbort.value = null
+  }
+
+  // 图在 Go 半接线期返回 500（nil usecase）：非致命，错误条提示，卷宗照常展示。
+  try {
     const graph = await api.getGraph(session.token, caseId, 2)
     if (ac.signal.aborted) return
     session.graph = graph
     session.graphTruncated = Boolean(graph.truncated)
-    startSSE(caseId)
   } catch (err) {
-    if (ac.signal.aborted) return
-    mapError(err)
-  } finally {
-    if (pendingCaseAbort.value === ac) pendingCaseAbort.value = null
+    if (!ac.signal.aborted) mapError(err)
   }
+
+  startSSE(caseId)
 }
+
+let graphRefreshDebounce = null
 
 function onSSEEvent(ev) {
   if (!ev) return
   const t = ev.type
+
+  // Handle ephemeral text_delta
   if (t === 'agent.text_delta' && ev.ephemeral) {
     let text = ''
     try {
@@ -138,24 +217,61 @@ function onSSEEvent(ev) {
     session.chatText += text
     return
   }
+
+  // Flush any accumulated chat text before processing persistent events
   if (session.chatText) {
     session.events.push({ _kind: 'assistant', text: session.chatText })
     session.chatText = ''
   }
+
+  // Handle specific event types
   if (t === 'finding.accepted') {
-    session.events.push({ _kind: 'system', text: 'finding.accepted', tone: 'good' })
+    session.events.push({ _kind: 'system', text: '✓ finding.accepted', tone: 'good' })
     selectCase(session.caseId)
     return
   }
   if (t === 'finding.rejected') {
-    session.events.push({ _kind: 'system', text: ev.payload_json || 'finding.rejected', tone: 'bad' })
+    session.events.push({ _kind: 'system', text: `✗ finding.rejected: ${ev.payload_json || ''}`, tone: 'bad' })
     return
   }
   if (t === 'state.changed') {
-    session.events.push({ _kind: 'system', text: 'state.changed' })
+    session.events.push({ _kind: 'system', text: `state.changed → ${ev.payload_json || ''}` })
     selectCase(session.caseId)
     return
   }
+  if (t === 'graph.patched' || t === 'evidence.added') {
+    session.events.push({ _kind: 'system', text: t })
+    // Debounce graph refresh for 300ms
+    if (graphRefreshDebounce) clearTimeout(graphRefreshDebounce)
+    graphRefreshDebounce = setTimeout(async () => {
+      if (!session.caseId) return
+      try {
+        const graph = await api.getGraph(session.token, session.caseId, 2)
+        session.graph = graph
+        session.graphTruncated = Boolean(graph.truncated)
+        const doc = await api.getCase(session.token, session.caseId)
+        session.caseDoc = doc
+      } catch (err) {
+        // Silent fail for background refresh
+      }
+    }, 300)
+    return
+  }
+  if (t === 'agent.tool_called') {
+    try {
+      const p = JSON.parse(ev.payload_json || '{}')
+      session.events.push({ _kind: 'tool', tool: p.tool || 'unknown', actor: ev.actor_act })
+    } catch {
+      session.events.push(ev)
+    }
+    return
+  }
+  if (t === 'heartbeat') {
+    // Don't display heartbeat events
+    return
+  }
+
+  // Generic fallback for any other event type
   session.events.push(ev)
 }
 
@@ -175,8 +291,7 @@ function switchUser() {
 
 async function runTrace() {
   if (!session.caseId) return
-  const form = caseDetailRef.value?.traceForm
-  if (!form) return
+  const form = traceForm
   clearError()
   try {
     const res = await api.traceFunds(session.token, session.caseId, form)
@@ -192,7 +307,7 @@ async function runTrace() {
 
 async function runSearch() {
   if (!session.caseId) return
-  const name = caseDetailRef.value?.searchName?.value
+  const name = searchName.value
   clearError()
   try {
     const res = await api.search(session.token, session.caseId, name)
@@ -249,7 +364,7 @@ async function runIngest() {
   clearError()
   try {
     await api.ingest(session.token, DEMO_ALERT)
-    session.error = '告警已灌入（请切换 analyst 刷新列表）'
+    session.error = '告警已灌入（请切换 analyst_david 查看新案件）'
     await refreshCases()
   } catch (err) {
     mapError(err)
@@ -274,6 +389,7 @@ async function runSubmitReview() {
       session.caseId,
       reviewRec.value,
       session.caseDoc.version,
+      reviewNote.value.trim() || undefined,
     )
     await selectCase(session.caseId)
   } catch (err) {
@@ -290,6 +406,7 @@ async function runApprove() {
       session.caseId,
       approveDecision.value,
       session.caseDoc.version,
+      approveNote.value.trim() || undefined,
     )
     await selectCase(session.caseId)
   } catch (err) {
@@ -321,8 +438,12 @@ async function runVerifyAudit() {
     </header>
 
     <div class="cols">
-      <CaseList @select="selectCase" />
-      <CaseDetail ref="caseDetailRef" @open-case-id="selectCase" />
+      <CaseList @select="selectCase" @filter-change="onFilterChange" @page="goPage" />
+      <CaseDetail
+        :trace-form="traceForm"
+        :search-name="searchName"
+        @open-case-id="selectCase"
+      />
       <EventFeed />
     </div>
 
@@ -344,6 +465,7 @@ async function runVerifyAudit() {
             <option value="STR">STR</option>
             <option value="FP">FP</option>
           </select>
+          <input v-model="reviewNote" class="note-input" placeholder="note（可选）" />
           <button type="button" @click="runSubmitReview">提交复核</button>
         </template>
         <template v-if="actions.approveReview">
@@ -351,6 +473,7 @@ async function runVerifyAudit() {
             <option value="APPROVE">APPROVE</option>
             <option value="RETURN">RETURN</option>
           </select>
+          <input v-model="approveNote" class="note-input" placeholder="note（可选）" />
           <button type="button" @click="runApprove">批准 / 退回</button>
         </template>
         <button v-if="actions.verifyAudit" type="button" @click="runVerifyAudit">
@@ -419,6 +542,10 @@ body {
   gap: 0.5rem;
   align-items: center;
 }
+.note-input {
+  width: 160px;
+  padding: 0.3rem 0.4rem;
+}
 button.link {
   margin-left: auto;
   background: none;
@@ -426,5 +553,51 @@ button.link {
   color: #1a4d8f;
   cursor: pointer;
   text-decoration: underline;
+}
+/* 中栏 tab 组件共享的表格与徽章样式（App 的 style 块是全局的） */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+th,
+td {
+  border: 1px solid #ddd;
+  padding: 0.25rem 0.4rem;
+  text-align: left;
+}
+.muted {
+  color: #666;
+}
+.warn {
+  color: #a60;
+  font-size: 0.85rem;
+}
+.state-badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.state-badge.state-new {
+  background: #d0e8ff;
+  color: #1a5490;
+}
+.state-badge.state-investigating {
+  background: #fff3cd;
+  color: #856404;
+}
+.state-badge.state-waiting {
+  background: #f8d7da;
+  color: #721c24;
+}
+.state-badge.state-review {
+  background: #ffe5b4;
+  color: #8b5a00;
+}
+.state-badge.state-closed {
+  background: #d4edda;
+  color: #155724;
 }
 </style>

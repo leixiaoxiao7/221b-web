@@ -6,6 +6,8 @@ export const session = reactive({
   token: '',
   claims: null,
   cases: [],
+  casePage: { token: '', next: '' },
+  stateFilter: '',
   caseId: '',
   caseDoc: null,
   graph: null,
@@ -77,6 +79,8 @@ export function resetAllOnUserSwitch() {
   session.claims = null
   sessionStorage.removeItem(TOKEN_KEY)
   session.cases = []
+  session.casePage = { token: '', next: '' }
+  session.stateFilter = ''
   resetCaseState()
   session.error = ''
 }
@@ -109,4 +113,45 @@ export function caseStateValue(state) {
     CASE_STATE_CLOSED_FP: 7,
   }
   return map[s] ?? 0
+}
+
+// 左栏分页大小（服务端上限 200，缺省 50；显式固定便于 offset 翻页）。
+export const PAGE_SIZE = 20
+
+// 列表过滤下拉与徽章共用；value 是 proto CaseState 数字（服务端 query 接受数字）。
+export const CASE_STATE_OPTIONS = [
+  { value: 1, label: 'NEW · 新告警' },
+  { value: 2, label: 'INVESTIGATING · 调查中' },
+  { value: 3, label: 'WAITING_HUMAN · 待人工' },
+  { value: 4, label: 'PENDING_REVIEW · 待复核' },
+  { value: 5, label: 'PENDING_APPROVAL · 待批准' },
+  { value: 6, label: 'CLOSED_STR · 结案 STR' },
+  { value: 7, label: 'CLOSED_FP · 结案 FP' },
+]
+
+export function caseStateLabel(state) {
+  const val = caseStateValue(state)
+  const opt = CASE_STATE_OPTIONS.find((o) => o.value === val)
+  if (opt) return opt.label
+  return state == null || state === '' ? '' : String(state)
+}
+
+export function caseStateBadgeClass(state) {
+  const val = caseStateValue(state)
+  if (val === 1) return 'state-new'
+  if (val === 2) return 'state-investigating'
+  if (val === 3) return 'state-waiting'
+  if (val === 4 || val === 5) return 'state-review'
+  if (val === 6 || val === 7) return 'state-closed'
+  return ''
+}
+
+// protojson 时间戳（RFC3339 字符串或 {seconds,nanos}）→ 本地时间字符串。
+export function fmtTime(v) {
+  if (v == null || v === '') return ''
+  if (typeof v === 'object' && v.seconds != null) {
+    return new Date(Number(v.seconds) * 1000).toLocaleString()
+  }
+  const ms = Date.parse(v)
+  return Number.isNaN(ms) ? String(v) : new Date(ms).toLocaleString()
 }

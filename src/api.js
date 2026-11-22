@@ -69,8 +69,13 @@ export function devLogin({ sub, tenant, roles }) {
   })
 }
 
-export function listCases(token) {
-  return request('GET', '/v1/cases', { token })
+export function listCases(token, { state, pageSize, pageToken } = {}) {
+  const q = new URLSearchParams()
+  if (state) q.set('state', String(state))
+  if (pageSize) q.set('page_size', String(pageSize))
+  if (pageToken) q.set('page_token', String(pageToken))
+  const qs = q.toString()
+  return request('GET', `/v1/cases${qs ? `?${qs}` : ''}`, { token })
 }
 
 export function getCase(token, caseId) {
@@ -139,25 +144,29 @@ export function startInvestigation(token, caseId) {
   })
 }
 
-export function submitReview(token, caseId, recommendation, expectedVersion) {
+export function submitReview(token, caseId, recommendation, expectedVersion, note) {
+  const body = {
+    case_id: caseId,
+    recommendation,
+    expected_version: expectedVersion,
+  }
+  if (note) body.note = note
   return request('POST', `/v1/cases/${encodeURIComponent(caseId)}/review/submit`, {
     token,
-    body: {
-      case_id: caseId,
-      recommendation,
-      expected_version: expectedVersion,
-    },
+    body,
   })
 }
 
-export function approveReview(token, caseId, decision, expectedVersion) {
+export function approveReview(token, caseId, decision, expectedVersion, note) {
+  const body = {
+    case_id: caseId,
+    decision,
+    expected_version: expectedVersion,
+  }
+  if (note) body.note = note
   return request('POST', `/v1/cases/${encodeURIComponent(caseId)}/review/approve`, {
     token,
-    body: {
-      case_id: caseId,
-      decision,
-      expected_version: expectedVersion,
-    },
+    body,
   })
 }
 

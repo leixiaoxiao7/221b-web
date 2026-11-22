@@ -1,162 +1,79 @@
 <script setup>
-import { reactive } from 'vue'
-import { session, formatMoney } from './session.js'
+import { computed, ref, watch } from 'vue'
+import { session } from './session.js'
+import TabSummary from './TabSummary.vue'
+import TabEvidence from './TabEvidence.vue'
+import TabGraph from './TabGraph.vue'
+import TabTrace from './TabTrace.vue'
+import TabTimeline from './TabTimeline.vue'
+
+defineProps({
+  traceForm: { type: Object, required: true },
+  searchName: { type: Object, required: true },
+})
 
 const emit = defineEmits(['open-case-id'])
 
-const manualId = reactive({ value: '' })
-
-const traceForm = reactive({
-  from_account: 'HK001',
-  to_account: 'TH004',
-  since: '2026-03-15T00:00:00+08:00',
-  until: '2026-03-16T00:00:00+08:00',
-  min_amount_minor: '',
-  currency: '',
-  max_hops: 4,
-  max_paths: 20,
+const manualId = ref('')
+const activeTab = ref('summary')
+// external_client 没有 Search/Trace 权限，隐藏「资金」tab 避免出现死表单。
+const TABS = computed(() => {
+  const roles = session.claims?.roles || []
+  const showTrace = roles.some((r) => ['analyst', 'mlro', 'supervisor'].includes(r))
+  const tabs = [
+    { id: 'summary', label: '摘要' },
+    { id: 'evidence', label: '证据' },
+    { id: 'graph', label: '图' },
+  ]
+  if (showTrace) tabs.push({ id: 'trace', label: '资金' })
+  tabs.push({ id: 'timeline', label: '时间线' })
+  return tabs
 })
 
-const searchName = reactive({ value: '张伟' })
+// 切案件回到摘要 tab（切用户时整个组件回到未选中态）
+watch(
+  () => session.caseId,
+  () => {
+    activeTab.value = 'summary'
+  },
+)
 
 function submitManual() {
   const id = manualId.value.trim()
   if (id) emit('open-case-id', id)
 }
-
-defineExpose({ traceForm, searchName: searchName })
 </script>
 
 <template>
   <main class="col detail">
     <div class="manual-open">
       <label>打开 case_id（跨租户演示）</label>
-      <input v-model="manualId.value" placeholder="case-1" />
+      <input v-model="manualId" placeholder="case-1" @keyup.enter="submitManual" />
       <button type="button" @click="submitManual">打开</button>
     </div>
 
     <template v-if="session.caseId && session.caseDoc">
-      <section>
-        <h2>卷宗 {{ session.caseId }}</h2>
-        <p>
-          状态 {{ session.caseDoc.state }} · 版本 {{ session.caseDoc.version }} · key
-          {{ session.caseDoc.case_key || session.caseDoc.caseKey }}
-        </p>
-      </section>
+      <nav class="tabs">
+        <button
+          v-for="t in TABS"
+          :key="t.id"
+          type="button"
+          :class="{ active: activeTab === t.id }"
+          @click="activeTab = t.id"
+        >
+          {{ t.label }}
+        </button>
+      </nav>
 
-      <section>
-        <h3>证据</h3>
-        <table v-if="session.caseDoc.evidence?.length">
-          <thead>
-            <tr>
-              <th>id</th>
-              <th>kind</th>
-              <th>status</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="ev in session.caseDoc.evidence" :key="ev.evidence_id || ev.evidenceId">
-              <td>{{ ev.evidence_id || ev.evidenceId }}</td>
-              <td>{{ ev.kind }}</td>
-              <td>{{ ev.status }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">无证据</p>
-      </section>
-
-      <section>
-        <h3>
-          图 · 节点
-          <span v-if="session.graphTruncated" class="warn">结果被截断</span>
-        </h3>
-        <table v-if="session.graph?.nodes?.length">
-          <thead>
-            <tr>
-              <th>id</th>
-              <th>kind</th>
-              <th>label</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="n in session.graph.nodes" :key="n.id">
-              <td>{{ n.id }}</td>
-              <td>{{ n.kind }}</td>
-              <td>{{ n.label }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">无节点</p>
-      </section>
-
-      <section>
-        <h3>图 · 边</h3>
-        <table v-if="session.graph?.edges?.length">
-          <thead>
-            <tr>
-              <th>from</th>
-              <th>to</th>
-              <th>txn</th>
-              <th>amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="e in session.graph.edges" :key="e.id">
-              <td>{{ e.from }}</td>
-              <td>{{ e.to }}</td>
-              <td>{{ e.txn_id || e.txnId }}</td>
-              <td>{{ formatMoney(e.amount_minor ?? e.amountMinor, e.currency) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">无边</p>
-      </section>
-
-      <section>
-        <h3>
-          资金路径
-          <span v-if="session.pathsTruncated" class="warn">结果被截断</span>
-        </h3>
-        <div class="form trace">
-          <label>from <input v-model="traceForm.from_account" /></label>
-          <label>to <input v-model="traceForm.to_account" /></label>
-          <label>since <input v-model="traceForm.since" /></label>
-          <label>until <input v-model="traceForm.until" /></label>
-          <label>max_hops <input v-model.number="traceForm.max_hops" type="number" /></label>
-        </div>
-        <table v-if="session.paths.length">
-          <tbody>
-            <tr v-for="(p, i) in session.paths" :key="i">
-              <td>{{ (p.txn_ids || p.txnIds || []).join(' → ') }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">尚无路径结果</p>
-      </section>
-
-      <section>
-        <h3>Radix 检索</h3>
-        <label>
-          姓名
-          <input v-model="searchName.value" />
-        </label>
-        <table v-if="session.hits.length">
-          <thead>
-            <tr>
-              <th>hit</th>
-              <th>title</th>
-              <th>kind</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="h in session.hits" :key="h.hit_id || h.hitId">
-              <td>{{ h.hit_id || h.hitId }}</td>
-              <td>{{ h.title }}</td>
-              <td>{{ h.kind }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
+      <TabSummary v-show="activeTab === 'summary'" />
+      <TabEvidence v-show="activeTab === 'evidence'" />
+      <TabGraph v-show="activeTab === 'graph'" />
+      <TabTrace
+        v-show="activeTab === 'trace'"
+        :form="traceForm"
+        :name="searchName"
+      />
+      <TabTimeline v-show="activeTab === 'timeline'" />
     </template>
 
     <p v-else-if="session.error && !session.caseDoc" class="forbidden">
@@ -172,24 +89,6 @@ defineExpose({ traceForm, searchName: searchName })
   overflow: auto;
   flex: 1;
 }
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.85rem;
-}
-th,
-td {
-  border: 1px solid #ddd;
-  padding: 0.25rem 0.4rem;
-  text-align: left;
-}
-.muted {
-  color: #666;
-}
-.warn {
-  color: #a60;
-  font-size: 0.85rem;
-}
 .manual-open {
   display: flex;
   gap: 0.5rem;
@@ -197,14 +96,27 @@ td {
   margin-bottom: 1rem;
   flex-wrap: wrap;
 }
-.trace {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
+.manual-open input {
+  width: 160px;
 }
-.trace input {
-  width: 100%;
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid #ddd;
+  margin-bottom: 0.75rem;
+}
+.tabs button {
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: transparent;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+  border-radius: 4px 4px 0 0;
+}
+.tabs button.active {
+  background: #e8f0fe;
+  border-color: #1a4d8f;
+  font-weight: 600;
 }
 .forbidden {
   color: #a00;
