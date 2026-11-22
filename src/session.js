@@ -19,6 +19,8 @@ export const session = reactive({
   sseStatus: '',
   pathsTruncated: false,
   graphTruncated: false,
+  // AI 知识图谱「应用到报告」时写入的解读摘要（AIReportModal 引用展示）
+  aiGraphAnalysis: null,
 })
 
 export function parseClaims(token) {
@@ -68,6 +70,7 @@ export function resetCaseState() {
   session.pathsTruncated = false
   session.graphTruncated = false
   session.sseStatus = ''
+  session.aiGraphAnalysis = null
 }
 
 export function clearError() {

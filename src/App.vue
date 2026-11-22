@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import Login from './Login.vue'
 import CaseList from './CaseList.vue'
 import CaseDetail from './CaseDetail.vue'
-import EventFeed from './EventFeed.vue'
+import AICopilotPanel from './components/ai/AICopilotPanel.vue'
 import * as api from './api.js'
 import { ApiError, setUnauthorizedHandler } from './api.js'
 import {
@@ -444,7 +444,7 @@ async function runVerifyAudit() {
         :search-name="searchName"
         @open-case-id="selectCase"
       />
-      <EventFeed />
+      <AICopilotPanel />
     </div>
 
     <footer class="actions">
@@ -524,8 +524,9 @@ body {
   flex-shrink: 0;
 }
 .cols > :last-child {
-  width: 280px;
+  width: 340px;
   flex-shrink: 0;
+  border-left: 1px solid #ddd;
 }
 .actions {
   border-top: 1px solid #ddd;

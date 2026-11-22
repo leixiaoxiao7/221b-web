@@ -1,0 +1,119 @@
+/* AI 组件共享视觉语言。
+   与 docs/ai-ui 设计规范一致：紫色渐变主色 + 风险三档色。
+   各 AI 组件（列表徽标、Copilot、知识图谱、报告弹窗）共用，避免散落的重复样式。 */
+
+:root {
+  --ai-primary: #667eea;
+  --ai-primary-deep: #764ba2;
+  --ai-grad: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --ai-risk-high: #ef4444;
+  --ai-risk-medium: #f59e0b;
+  --ai-risk-low: #10b981;
+}
+
+/* AI 主按钮：默认幽灵样式，hover / active 转渐变 */
+.ai-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.9rem;
+  border: 1.5px solid var(--ai-primary);
+  background: #fff;
+  color: var(--ai-primary);
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.ai-btn:hover:not(:disabled) {
+  background: var(--ai-grad);
+  color: #fff;
+  border-color: var(--ai-primary-deep);
+  box-shadow: 0 4px 10px rgba(102, 126, 234, 0.35);
+}
+
+.ai-btn.active {
+  background: var(--ai-grad);
+  color: #fff;
+  border-color: var(--ai-primary-deep);
+}
+
+.ai-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 小尺寸 AI 入口（案件列表卡片等） */
+.ai-btn-sm {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.78rem;
+  border-width: 1px;
+}
+
+/* 列表卡内低调 AI 徽标：常驻可点、hover 才显紫色 */
+.ai-chip {
+  flex-shrink: 0;
+  align-self: center;
+  padding: 0.12rem 0.42rem;
+  border: 1px solid #c7d2fe;
+  border-radius: 999px;
+  background: #fff;
+  color: #818cf8;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.ai-chip:hover {
+  background: var(--ai-grad);
+  border-color: var(--ai-primary-deep);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(102, 126, 234, 0.35);
+}
+
+/* 风险三档色 */
+.ai-risk-high {
+  color: #dc2626;
+}
+.ai-risk-medium {
+  color: #d97706;
+}
+.ai-risk-low {
+  color: #059669;
+}
+
+/* 「待 M7」标注 */
+.ai-m7-note {
+  display: inline-block;
+  padding: 0.25rem 0.55rem;
+  background: #fef3c7;
+  border: 1px dashed #fbbf24;
+  border-radius: 6px;
+  color: #92400e;
+  font-size: 0.75rem;
+}
+
+/* 通用 AI 弹窗/抽屉外层动画 */
+@keyframes ai-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ai-slide-up {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}

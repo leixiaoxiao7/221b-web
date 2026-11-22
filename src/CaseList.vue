@@ -1,23 +1,50 @@
 <script setup>
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 import {
   session,
   CASE_STATE_OPTIONS,
   caseStateBadgeClass,
   caseStateLabel,
+  fmtTime,
   PAGE_SIZE,
 } from './session.js'
+import AIQuickPreview from './components/ai/AIQuickPreview.vue'
 
 const emit = defineEmits(['select', 'filter-change', 'page'])
+
+const showPreview = ref(false)
+const previewCaseId = ref(null)
 
 const hasPrev = computed(() => (Number(session.casePage.token) || 0) > 0)
 const hasNext = computed(
   () => Boolean(session.casePage.next) || session.cases.length === PAGE_SIZE,
 )
 
+function caseId(c) {
+  return c.case_id || c.caseId
+}
+
+// 卡片第二行：案件 key + 更新时间（有则显示）
+function caseSub(c) {
+  const key = c.case_key || c.caseKey
+  const time = fmtTime(c.updated_at ?? c.updatedAt)
+  const parts = []
+  if (key) parts.push(`key ${key}`)
+  if (time) parts.push(time)
+  return parts.join(' · ')
+}
+
 function pick(c) {
-  const id = c.case_id || c.caseId
-  emit('select', id)
+  emit('select', caseId(c))
+}
+
+function showAIPreview(id) {
+  previewCaseId.value = id
+  showPreview.value = true
+}
+
+function handleOpenFullCase(caseIdToOpen) {
+  emit('select', caseIdToOpen)
 }
 </script>
 
@@ -40,15 +67,28 @@ function pick(c) {
     <ul>
       <li
         v-for="c in session.cases"
-        :key="c.case_id || c.caseId"
-        :class="{ active: (c.case_id || c.caseId) === session.caseId }"
+        :key="caseId(c)"
+        :class="{ active: caseId(c) === session.caseId }"
       >
-        <button type="button" @click="pick(c)">
-          {{ c.case_id || c.caseId }}
-          <span class="state-badge" :class="caseStateBadgeClass(c.state)">
-            {{ caseStateLabel(c.state) }}
-          </span>
-        </button>
+        <div class="case-item">
+          <button type="button" @click="pick(c)" class="case-button">
+            <span class="case-row">
+              <span class="case-id">{{ caseId(c) }}</span>
+              <span class="state-badge" :class="caseStateBadgeClass(c.state)">
+                {{ caseStateLabel(c.state) }}
+              </span>
+            </span>
+            <span v-if="caseSub(c)" class="case-sub muted">{{ caseSub(c) }}</span>
+          </button>
+          <button
+            type="button"
+            class="ai-chip"
+            title="AI 快速预判（Mock · 待 M7）"
+            @click.stop="showAIPreview(caseId(c))"
+          >
+            AI
+          </button>
+        </div>
       </li>
     </ul>
 
@@ -56,6 +96,14 @@ function pick(c) {
       <button type="button" :disabled="!hasPrev" @click="emit('page', -1)">上一页</button>
       <button type="button" :disabled="!hasNext" @click="emit('page', 1)">下一页</button>
     </div>
+
+    <!-- AI 快速预判抽屉（Mock） -->
+    <AIQuickPreview
+      :show="showPreview"
+      :case-id="previewCaseId"
+      @close="showPreview = false"
+      @open-full-case="handleOpenFullCase"
+    />
   </aside>
 </template>
 
@@ -76,20 +124,54 @@ ul {
   padding: 0;
   flex: 1;
 }
-li button {
-  width: 100%;
+li {
+  margin-bottom: 0.3rem;
+}
+.case-item {
+  display: flex;
+  align-items: stretch;
+  gap: 0.3rem;
+}
+.case-button {
+  flex: 1;
+  min-width: 0;
   text-align: left;
   border: 1px solid transparent;
   background: transparent;
   padding: 0.4rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
 }
-li.active button {
+.case-button:hover {
+  background: #f5f5f5;
+}
+li.active .case-button {
   background: #e8f0fe;
   border-color: #1a4d8f;
 }
+.case-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+}
+.case-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.case-sub {
+  font-size: 0.72rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .state-badge {
   display: inline-block;
-  margin-left: 0.35rem;
+  flex-shrink: 0;
   padding: 0.05rem 0.3rem;
   border-radius: 3px;
   font-size: 0.7rem;

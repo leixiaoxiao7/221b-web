@@ -1,5 +1,11 @@
 <script setup>
+import { ref } from 'vue'
 import { session, caseStateBadgeClass, caseStateLabel, fmtTime } from './session.js'
+import AIReportModal from './components/ai/AIReportModal.vue'
+import AIRiskReassessment from './components/ai/AIRiskReassessment.vue'
+
+const showReport = ref(false)
+const showReassess = ref(false)
 
 function createdAt() {
   return fmtTime(session.caseDoc?.created_at ?? session.caseDoc?.createdAt)
@@ -32,6 +38,21 @@ function updatedAt() {
       </span>
     </p>
     <p v-else class="muted small">提交人 / 建议：待 Go 补全</p>
+
+    <!-- AI 操作行（Mock，待 M7 AI-Agent） -->
+    <div class="ai-actions">
+      <button type="button" class="ai-btn" @click="showReport = true">
+        📄 AI生成研判报告
+      </button>
+      <button type="button" class="ai-btn" @click="showReassess = true">
+        ⚠️ AI重新评估案件风险
+      </button>
+      <span v-if="session.aiGraphAnalysis" class="ai-ref-hint">
+        已引用图谱解读 · 报告含「图谱解读引用」段
+      </span>
+    </div>
+    <AIReportModal :show="showReport" :case-id="session.caseId" @close="showReport = false" />
+    <AIRiskReassessment :show="showReassess" :case-id="session.caseId" @close="showReassess = false" />
 
     <section>
       <h3>调查结论 (Finding)</h3>
@@ -96,6 +117,21 @@ function updatedAt() {
 </template>
 
 <style scoped>
+.ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.9rem 0 1rem;
+  flex-wrap: wrap;
+}
+.ai-ref-hint {
+  font-size: 0.72rem;
+  color: #4c1d95;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  border-radius: 6px;
+  padding: 0.2rem 0.5rem;
+}
 .meta {
   font-size: 0.9rem;
   color: #666;

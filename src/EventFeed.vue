@@ -12,8 +12,8 @@ onUpdated(() => {
 </script>
 
 <template>
-  <aside ref="feedRef" class="col feed">
-    <h2>Copilot / 事件流</h2>
+  <!-- 原独立右栏组件：现作为 AICopilotPanel「事件流」tab 内容（SSE 逻辑不变） -->
+  <aside ref="feedRef" class="feed">
     <p class="status">{{ session.sseStatus || '未连接' }}</p>
     <p v-if="session.chatText" class="bubble live">{{ session.chatText }}</p>
     <ul>
@@ -39,13 +39,11 @@ onUpdated(() => {
 </template>
 
 <style scoped>
-.col {
-  padding: 0.75rem;
-  border-left: 1px solid #ddd;
-  overflow: auto;
-  min-width: 220px;
-}
 .feed {
+  padding: 0.75rem;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
   background: #f9f9f9;
 }
 .status {
