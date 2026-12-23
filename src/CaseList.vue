@@ -9,6 +9,9 @@ import {
   PAGE_SIZE,
 } from './session.js'
 import AIQuickPreview from './components/ai/AIQuickPreview.vue'
+import { isAgentLive } from './agentApi.js'
+
+const agentLive = isAgentLive()
 
 const emit = defineEmits(['select', 'filter-change', 'page'])
 
@@ -83,7 +86,7 @@ function handleOpenFullCase(caseIdToOpen) {
           <button
             type="button"
             class="ai-chip"
-            title="AI 快速预判（Mock · 待 M7）"
+            :title="agentLive ? 'AI 快速预判（Agent 真实数据）' : 'AI 快速预判（Mock · 待 M7）'"
             @click.stop="showAIPreview(caseId(c))"
           >
             AI

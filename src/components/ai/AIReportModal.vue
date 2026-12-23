@@ -4,7 +4,11 @@ import AIBadge from '../shared/AIBadge.vue'
 import AILoadingIndicator from '../shared/AILoadingIndicator.vue'
 import { session } from '../../session.js'
 import { generateAIReport } from '../../composables/useAIMock.js'
+import { generateAgentReport, isAgentLive, proposeAgentFinding } from '../../agentApi.js'
 import { mdToHtml } from '../../utils/markdown-lite.js'
+
+// M12：VITE_AGENT_API_BASE 设置后走 Agent /report/analysis + /findings/propose。
+const agentLive = isAgentLive()
 
 const props = defineProps({
   show: Boolean,
@@ -16,6 +20,11 @@ const emit = defineEmits(['close'])
 const loading = ref(false)
 const rawMd = ref('')
 const copiedNote = ref(false)
+const citations = ref([])
+const submitting = ref(false)
+const verdict = ref(null)
+const submitError = ref('')
+const loadError = ref('')
 const graphRef = computed(() => session.aiGraphAnalysis)
 
 const html = computed(() => (rawMd.value ? mdToHtml(rawMd.value) : ''))
@@ -31,7 +40,7 @@ const graphRefMarkdown = computed(() => {
     .map((p) => `- ${p.label}：${p.hops} 跳，${p.total_amount}，${p.risk_reason}`)
     .join('\n')
   return (
-    `> 本段引用自「图」tab 的 AI 知识图谱解读（Mock，待 M7 接入后自动同步）：\n\n` +
+    `> 本段引用自「图」tab 的 AI 知识图谱解读${agentLive ? '' : '（Mock，待 M7 接入后自动同步）'}：\n\n` +
     `${ref.summary}\n\n${patternLines ? `**识别模式**\n${patternLines}\n\n` : ''}` +
     `${pathLines ? `**关键链路**\n${pathLines}\n\n` : ''}`
   )
@@ -49,14 +58,43 @@ watch(
 async function loadReport() {
   loading.value = true
   rawMd.value = ''
+  citations.value = []
+  verdict.value = null
+  submitError.value = ''
+  loadError.value = ''
   try {
-    let md = await generateAIReport(props.caseId, 'full')
+    let md
+    if (agentLive) {
+      const resp = await generateAgentReport(props.caseId)
+      if (resp.error) throw new Error(resp.error)
+      md = resp.report_markdown || ''
+      citations.value = resp.evidence_citations || []
+    } else {
+      md = await generateAIReport(props.caseId, 'full')
+    }
     if (graphRefMarkdown.value) {
       md = `## 〇、图谱解读引用\n\n${graphRefMarkdown.value}\n---\n\n${md}`
     }
     rawMd.value = md
+  } catch (e) {
+    loadError.value = e.message
   } finally {
     loading.value = false
+  }
+}
+
+// 人工确认 → Agent /findings/propose → Go Gate 校验 → verdict
+async function submitFinding() {
+  if (!rawMd.value || submitting.value) return
+  submitting.value = true
+  verdict.value = null
+  submitError.value = ''
+  try {
+    verdict.value = await proposeAgentFinding(props.caseId, { reportDraftMd: rawMd.value })
+  } catch (e) {
+    submitError.value = e.status === 409 ? '案件不在调查中（INVESTIGATING），请先在白板开始调查' : e.message
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -101,13 +139,26 @@ function downloadReport() {
       </header>
 
       <div class="modal-toolbar">
-        <AIBadge variant="warning" text="AI生成 · 需人工复核 · Mock · 待 M7 AI-Agent" />
+        <AIBadge
+          variant="warning"
+          :text="agentLive ? 'AI生成 · 需人工复核 · Agent /report/analysis' : 'AI生成 · 需人工复核 · Mock · 待 M7 AI-Agent'"
+        />
         <div class="toolbar-actions">
           <button class="tool-btn" :disabled="loading" @click="copyReport">
             {{ copiedNote ? '已复制' : '复制' }}
           </button>
           <button class="tool-btn" :disabled="loading" @click="downloadReport">下载 .md</button>
           <button
+            v-if="agentLive"
+            class="tool-btn"
+            :disabled="loading || submitting || !rawMd || verdict?.accepted"
+            title="人工确认后提交 Go Gate 校验（propose_finding）"
+            @click="submitFinding"
+          >
+            {{ submitting ? '提交中...' : verdict?.accepted ? '已入库待复核' : '提交为调查发现' }}
+          </button>
+          <button
+            v-else
             class="tool-btn tool-disabled"
             disabled
             title="待 M7 AI-Agent 接入后可提交（propose_finding）"
@@ -117,10 +168,32 @@ function downloadReport() {
         </div>
       </div>
 
+      <div v-if="agentLive && (verdict || submitError)" class="verdict-bar">
+        <p v-if="verdict?.accepted" class="verdict-ok">
+          调查发现已通过 Gate 校验（{{ verdict.claims_count }} 条 claims），案件进入待复核。
+        </p>
+        <template v-else-if="verdict">
+          <p class="verdict-reject">Gate 校验拒绝（{{ verdict.issues.length }} 个问题）：</p>
+          <ul class="verdict-issues">
+            <li v-for="(issue, i) in verdict.issues" :key="i">
+              claim #{{ issue.claim_index }}：{{ issue.reason }}{{ issue.detail ? `（${issue.detail}）` : '' }}
+            </li>
+          </ul>
+        </template>
+        <p v-else class="verdict-reject">提交失败：{{ submitError }}</p>
+      </div>
+
       <div class="modal-body">
         <AILoadingIndicator v-if="loading" message="AI 正在生成研判报告..." />
+        <div v-else-if="loadError" class="error-box">
+          <p class="error-message">报告生成失败：{{ loadError }}</p>
+          <button class="btn-retry" @click="loadReport">重试</button>
+        </div>
         <!-- eslint-disable-next-line vue/no-v-html -- markdown-lite 已做 HTML 转义 -->
         <article v-else class="md-body" v-html="html" />
+        <div v-if="!loading && citations.length" class="citations">
+          <span v-for="c in citations" :key="c" class="citation-chip">{{ c }}</span>
+        </div>
       </div>
 
       <footer class="modal-foot">

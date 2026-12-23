@@ -1,8 +1,11 @@
 // 图谱 AI 知识图谱：构建状态 + 分层布局计算。
-// 双视图约定：基础图谱（Go GetGraph）渲染保持原样；「AI 知识图谱」是
-// 由 useAIMock.generateAIKnowledgeGraph 派生的独立视图，不修改/覆盖基础数据。
+// 双视图约定：基础图谱（Go GetGraph）渲染保持原样；「AI 知识图谱」是独立视图，
+// 不修改/覆盖基础数据。M12：VITE_AGENT_API_BASE 设置后来自 Agent /graph/generate
+// 的 render_spec（规则风险分，0 LLM）；未设置时由 useAIMock 派生 Mock 视图。
 import { reactive, ref } from 'vue'
 import { generateAIKnowledgeGraph } from './useAIMock'
+import { generateAgentGraph, isAgentLive } from '../agentApi.js'
+import { session } from '../session.js'
 
 // 分层顺序：主体 → 源头 → 中转 → 未分层 → 归集 → 出口（AI 元节点放底部带）
 export const TIER_ORDER = ['owner', 'source', 'relay', 'isolated', 'hub', 'exit']
@@ -30,6 +33,9 @@ const PATTERN_LABELS = {
   rapid_movement: '快速流转',
   smurfing: 'Smurfing',
   round_tripping: '资金回流',
+  fan_in: '资金归集（入度≥2）',
+  fan_out: '资金分散（出度≥2）',
+  multi_hop: '多跳转账链路',
 }
 
 export function getRiskColor(level) {

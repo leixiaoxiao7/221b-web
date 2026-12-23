@@ -1,8 +1,17 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AIBadge from '../shared/AIBadge.vue'
 import AILoadingIndicator from '../shared/AILoadingIndicator.vue'
 import { reassessRisk } from '../../composables/useAIMock.js'
+import { chatWithAgent, isAgentLive } from '../../agentApi.js'
+import { mdToHtml } from '../../utils/markdown-lite.js'
+
+// M12：VITE_AGENT_API_BASE 设置后走 Agent /chat（风险重评估意图）。
+const agentLive = isAgentLive()
+
+const RISK_PROMPT =
+  '请重新评估这个案件的风险等级：结合案件概要和图谱给出风险等级（高/中/低）、' +
+  '主要风险因子、评分理由和处置建议。只依据案件数据，不要推测。'
 
 const props = defineProps({
   show: Boolean,
@@ -13,7 +22,10 @@ const emit = defineEmits(['close'])
 
 const loading = ref(false)
 const result = ref(null)
+const liveResult = ref(null)
 const error = ref(null)
+
+const liveHtml = computed(() => (liveResult.value?.reply ? mdToHtml(liveResult.value.reply) : ''))
 
 watch(
   () => props.show,
@@ -28,8 +40,15 @@ async function assess() {
   loading.value = true
   error.value = null
   result.value = null
+  liveResult.value = null
   try {
-    result.value = await reassessRisk(props.caseId)
+    if (agentLive) {
+      const resp = await chatWithAgent(props.caseId, RISK_PROMPT)
+      if (resp.error) throw new Error(resp.error)
+      liveResult.value = resp
+    } else {
+      result.value = await reassessRisk(props.caseId)
+    }
   } catch (e) {
     error.value = e.message
   } finally {
@@ -60,7 +79,10 @@ function factorWidth(f) {
       </header>
 
       <div class="modal-body">
-        <AIBadge variant="warning" text="AI生成 · 需人工复核 · Mock · 待 M7 AI-Agent" />
+        <AIBadge
+          variant="warning"
+          :text="agentLive ? 'AI生成 · 需人工复核 · Agent /chat' : 'AI生成 · 需人工复核 · Mock · 待 M7 AI-Agent'"
+        />
 
         <AILoadingIndicator v-if="loading" message="AI 正在重评估案件风险..." />
 
@@ -69,6 +91,18 @@ function factorWidth(f) {
           <button class="btn-retry" @click="assess">重试</button>
         </div>
 
+        <!-- live：Agent /chat 的风险重评估回复 -->
+        <div v-else-if="liveResult" class="assess-content">
+          <!-- eslint-disable-next-line vue/no-v-html -- markdown-lite 已做 HTML 转义 -->
+          <article class="md-body" v-html="liveHtml" />
+          <div v-if="liveResult.evidence_citations?.length" class="citations">
+            <span v-for="c in liveResult.evidence_citations" :key="c" class="citation-chip">
+              {{ c }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Mock：原演示视图 -->
         <div v-else-if="result" class="assess-content">
           <!-- 分数变化 -->
           <div class="score-transition">
@@ -126,13 +160,15 @@ function factorWidth(f) {
       </div>
 
       <footer class="modal-foot">
-        <span class="foot-note">更新案件风险等级需人工确认（M7 接入 propose 流程后生效）</span>
+        <span class="foot-note">
+          {{ agentLive ? '风险等级变更需走案件复核流程，本面板不直接写库' : '更新案件风险等级需人工确认（M7 接入 propose 流程后生效）' }}
+        </span>
         <div class="foot-actions">
           <button class="btn-plain" @click="$emit('close')">关闭</button>
           <button
             class="btn-confirm"
             disabled
-            title="待 M7 AI-Agent 接入后可人工确认更新"
+            title="风险等级变更走复核流程，不在此直接更新"
           >
             人工确认更新（待 M7）
           </button>
@@ -337,6 +373,57 @@ function factorWidth(f) {
   font-size: 0.85rem;
   color: #1e3a5f;
   line-height: 1.55;
+}
+
+.md-body {
+  font-size: 0.86rem;
+  line-height: 1.65;
+  color: #334155;
+}
+
+.md-body :deep(h2) {
+  font-size: 1.02rem;
+  color: #1e293b;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 0.3rem;
+  margin: 1.1rem 0 0.6rem;
+}
+
+.md-body :deep(h3) {
+  font-size: 0.92rem;
+  color: #334155;
+  margin: 0.9rem 0 0.4rem;
+}
+
+.md-body :deep(strong) {
+  color: #1e293b;
+}
+
+.md-body :deep(ul),
+.md-body :deep(ol) {
+  margin: 0.4rem 0;
+  padding-left: 1.4rem;
+}
+
+.md-body :deep(.no-evidence) {
+  background: #fef9c3;
+}
+
+.citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.6rem;
+}
+
+.citation-chip {
+  padding: 0.08rem 0.45rem;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  color: #4338ca;
+  font-family: monospace;
 }
 
 .error-box {

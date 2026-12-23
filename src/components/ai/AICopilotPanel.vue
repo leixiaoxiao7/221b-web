@@ -4,9 +4,11 @@ import { session } from '../../session.js'
 import EventFeed from '../../EventFeed.vue'
 import VoiceConsole from './VoiceConsole.vue'
 import { chatWithAI } from '../../composables/useAIMock.js'
+import { chatWithAgent, isAgentLive } from '../../agentApi.js'
 
-// AI Copilot 面板：「AI 对话」Mock 多轮对话（待 M7 AI-Agent 接入）
-//                +「事件流」真实 SSE 事件（EventFeed 原样保留）。
+// AI Copilot 面板：「AI 对话」多轮对话 +「事件流」真实 SSE 事件（EventFeed 原样保留）。
+// M12：VITE_AGENT_API_BASE 设置后「AI 对话」走真实 Agent /chat；未设置保持 Mock。
+const agentLive = isAgentLive()
 const activeTab = ref('chat')
 
 const messages = ref([])
@@ -46,14 +48,43 @@ async function sendMessage() {
   const q = userInput.value.trim()
   if (!q || thinking.value) return
 
+  if (agentLive && !session.caseId) {
+    messages.value.push({
+      id: Date.now(),
+      role: 'assistant',
+      content: '请先在左侧选择一个案件，再向 Agent 提问。',
+      streaming: false,
+    })
+    userInput.value = ''
+    scrollToBottom()
+    return
+  }
+
   messages.value.push({ id: Date.now(), role: 'user', content: q })
   userInput.value = ''
   thinking.value = true
   scrollToBottom()
 
   try {
-    const reply = await chatWithAI(session.caseId || '通用', q, messages.value)
-    messages.value.push({ id: Date.now() + 1, role: 'assistant', content: '', streaming: true })
+    let reply
+    let citations = []
+    let toolsUsed = []
+    if (agentLive) {
+      const resp = await chatWithAgent(session.caseId, q)
+      reply = resp.reply || ''
+      citations = resp.evidence_citations || []
+      toolsUsed = resp.tools_used || []
+    } else {
+      reply = await chatWithAI(session.caseId || '通用', q, messages.value)
+    }
+    messages.value.push({
+      id: Date.now() + 1,
+      role: 'assistant',
+      content: '',
+      streaming: true,
+      citations,
+      toolsUsed,
+    })
     const idx = messages.value.length - 1
     scrollToBottom()
 
@@ -114,7 +145,7 @@ async function sendMessage() {
       <p class="cop-context">{{ contextLabel }}</p>
     </header>
 
-    <!-- AI 对话（Mock 流式输出，待 M7） -->
+    <!-- AI 对话（live 走 Agent /chat；未配置 VITE_AGENT_API_BASE 时 Mock） -->
     <div v-show="activeTab === 'chat'" class="chat">
       <div ref="messagesEl" class="messages">
         <!-- 真实 Agent 实时输出（SSE） -->
@@ -131,9 +162,17 @@ async function sendMessage() {
             :class="m.role"
           >
             <div class="bubble" :class="m.role">
-              <div v-if="m.role === 'assistant'" class="bubble-meta">AI生成 · Mock</div>
+              <div v-if="m.role === 'assistant'" class="bubble-meta">
+                {{ agentLive ? 'AI生成 · Agent' : 'AI生成 · Mock' }}
+              </div>
               <div class="bubble-text">
                 <span>{{ m.content }}</span><span v-if="m.streaming" class="cursor">▊</span>
+              </div>
+              <div v-if="m.citations?.length" class="citations">
+                <span v-for="c in m.citations" :key="c" class="citation-chip">{{ c }}</span>
+              </div>
+              <div v-if="m.toolsUsed?.length" class="tools-used">
+                工具：{{ m.toolsUsed.join('、') }}
               </div>
             </div>
           </div>
@@ -141,10 +180,15 @@ async function sendMessage() {
 
         <!-- 空态欢迎 + 快捷提问 -->
         <div v-else class="chat-empty">
-          <p class="empty-title">AI 调查助手（演示模式）</p>
+          <p class="empty-title">AI 调查助手{{ agentLive ? '' : '（演示模式）' }}</p>
           <p class="empty-desc muted">
-            AI-Agent 后端（M7）尚未接入，当前为前端 Mock 演示。<br />
-            打开案件后我会结合案件上下文回答；试试：
+            <template v-if="agentLive">
+              已连接 221b-ai-agent。选择案件后提问，回答基于真实案件数据；试试：
+            </template>
+            <template v-else>
+              AI-Agent 后端（M7）尚未接入，当前为前端 Mock 演示。<br />
+              打开案件后我会结合案件上下文回答；试试：
+            </template>
           </p>
           <button
             v-for="p in QUICK_PROMPTS"
@@ -184,7 +228,9 @@ async function sendMessage() {
           {{ thinking ? '思考中' : '发送' }}
         </button>
       </div>
-      <p class="m7-note">AI 回复为 Mock 数据 · 需人工复核 · 待 M7 AI-Agent 接入</p>
+      <p class="m7-note">
+        {{ agentLive ? 'AI 回复来自 221b-ai-agent /chat · 需人工复核' : 'AI 回复为 Mock 数据 · 需人工复核 · 待 M7 AI-Agent 接入' }}
+      </p>
     </div>
 
     <!-- 事件流（真实 SSE，原样保留） -->
@@ -353,6 +399,29 @@ async function sendMessage() {
 .bubble-text {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.4rem;
+}
+
+.citation-chip {
+  padding: 0.08rem 0.45rem;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  color: #4338ca;
+  font-family: monospace;
+}
+
+.tools-used {
+  margin-top: 0.3rem;
+  font-size: 0.68rem;
+  color: #94a3b8;
 }
 
 .cursor {

@@ -39,7 +39,7 @@ function updatedAt() {
     </p>
     <p v-else class="muted small">提交人 / 建议：待 Go 补全</p>
 
-    <!-- AI 操作行（Mock，待 M7 AI-Agent） -->
+    <!-- AI 操作行（live 走 Agent；未配置 VITE_AGENT_API_BASE 时 Mock） -->
     <div class="ai-actions">
       <button type="button" class="ai-btn" @click="showReport = true">
         📄 AI生成研判报告

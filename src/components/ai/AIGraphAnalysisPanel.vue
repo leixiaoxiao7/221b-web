@@ -2,6 +2,9 @@
 import { computed } from 'vue'
 import AIBadge from '../shared/AIBadge.vue'
 import { getPatternLabel, getTierLabel } from '../../composables/useAIGraph.js'
+import { isAgentLive } from '../../agentApi.js'
+
+const agentLive = isAgentLive()
 
 const props = defineProps({
   analysis: {
@@ -62,13 +65,16 @@ function highlightStep(step) {
     <div class="panel-header">
       <h3>AI 知识图谱解读</h3>
       <div class="panel-header-right">
-        <span class="ai-m7-tag">Mock</span>
+        <span class="ai-m7-tag">{{ agentLive ? 'Agent' : 'Mock' }}</span>
         <button class="close-btn" title="返回基础图谱" @click="$emit('close')">×</button>
       </div>
     </div>
 
     <div class="panel-body">
-      <AIBadge variant="warning" text="AI生成 · 需人工复核 · 待 M7 AI-Agent" />
+      <AIBadge
+        variant="warning"
+        :text="agentLive ? 'AI生成 · 需人工复核 · Agent /graph/generate' : 'AI生成 · 需人工复核 · 待 M7 AI-Agent'"
+      />
 
       <!-- 摘要 -->
       <section class="summary-box">

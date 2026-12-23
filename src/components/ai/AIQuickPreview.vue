@@ -3,6 +3,10 @@ import { computed, ref, watch } from 'vue'
 import AIBadge from '../shared/AIBadge.vue'
 import AILoadingIndicator from '../shared/AILoadingIndicator.vue'
 import { generateAIQuickPreview } from '../../composables/useAIMock.js'
+import { isAgentLive, quickCaseBrief } from '../../agentApi.js'
+
+// M12：VITE_AGENT_API_BASE 设置后走 Agent /query/quick（0 LLM，真实案件数据）。
+const agentLive = isAgentLive()
 
 const props = defineProps({
   show: Boolean,
@@ -24,13 +28,41 @@ watch(
   }
 )
 
+// 把 /query/quick 的 case_brief 映射成真实数据视图（不编造风险分）。
+function briefToPreview(brief) {
+  const evidence = brief?.evidence || []
+  const members = brief?.members || []
+  const txnCount = evidence.filter((e) => String(e.kind).toUpperCase() === 'TXN').length
+  const kindCounts = {}
+  for (const e of evidence) {
+    const k = e.kind || 'UNKNOWN'
+    kindCounts[k] = (kindCounts[k] || 0) + 1
+  }
+  return {
+    live: true,
+    state: brief?.state || '',
+    evidence_count: evidence.length,
+    transaction_count: txnCount,
+    kind_counts: kindCounts,
+    members,
+    evidence,
+    generated_at: new Date().toISOString(),
+  }
+}
+
 async function loadPreview() {
   loading.value = true
   error.value = null
   preview.value = null
 
   try {
-    preview.value = await generateAIQuickPreview(props.caseId)
+    if (agentLive) {
+      const resp = await quickCaseBrief(props.caseId)
+      if (resp.error) throw new Error(resp.error)
+      preview.value = briefToPreview(resp.result)
+    } else {
+      preview.value = await generateAIQuickPreview(props.caseId)
+    }
   } catch (e) {
     error.value = e.message
   } finally {
@@ -83,10 +115,54 @@ const ringStyle = computed(() => {
       </header>
 
       <div class="drawer-body">
-        <AIBadge variant="warning" text="AI生成摘要 · Mock · 待 M7 AI-Agent" />
+        <AIBadge
+          variant="warning"
+          :text="agentLive ? '真实案件数据 · Agent /query/quick（0 LLM）' : 'AI生成摘要 · Mock · 待 M7 AI-Agent'"
+        />
 
         <AILoadingIndicator v-if="loading" message="AI 分析中..." />
 
+        <!-- live：真实案件概要（/query/quick case_brief） -->
+        <div v-else-if="preview && preview.live" class="preview-content">
+          <div class="score-block">
+            <div class="score-info">
+              <p class="level">案件状态：{{ preview.state }}</p>
+              <p class="primary-risk">
+                {{ preview.evidence_count }} 条证据（{{ preview.transaction_count }} 笔交易）·
+                {{ preview.members.length }} 个图谱成员
+              </p>
+            </div>
+          </div>
+
+          <section v-if="Object.keys(preview.kind_counts).length">
+            <h4 class="sec-title">证据构成</h4>
+            <div v-for="(count, kind) in preview.kind_counts" :key="kind" class="signal">
+              <span class="signal-name">{{ kind }}</span>
+              <span class="signal-value">{{ count }}</span>
+              <span class="signal-bar">
+                <i
+                  :style="{
+                    width: `${Math.min(100, (count / preview.evidence_count) * 100)}%`,
+                    background: '#667eea',
+                  }"
+                />
+              </span>
+            </div>
+          </section>
+
+          <section v-if="preview.members.length">
+            <h4 class="sec-title">图谱成员</h4>
+            <ul class="key-points">
+              <li v-for="m in preview.members" :key="m.id">{{ m.label || m.id }}（{{ m.kind }}）</li>
+            </ul>
+          </section>
+
+          <footer class="preview-footer">
+            <p>来自 Go MCP get_case_brief · 生成于 {{ formatTime(preview.generated_at) }}</p>
+          </footer>
+        </div>
+
+        <!-- Mock：原演示视图 -->
         <div v-else-if="preview" class="preview-content">
           <!-- 风险评分 -->
           <div class="score-block">
