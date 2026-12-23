@@ -48,7 +48,11 @@ function riskClass(level) {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="ev in evidence" :key="ev.evidence_id || ev.evidenceId">
+        <tr
+          v-for="ev in evidence"
+          :key="ev.evidence_id || ev.evidenceId || ev.id"
+          :data-evidence-id="ev.evidence_id || ev.evidenceId || ev.id"
+        >
           <td>{{ ev.evidence_id || ev.evidenceId }}</td>
           <td>
             <span

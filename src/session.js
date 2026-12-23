@@ -21,6 +21,8 @@ export const session = reactive({
   graphTruncated: false,
   // AI 知识图谱「应用到报告」时写入的解读摘要（AIReportModal 引用展示）
   aiGraphAnalysis: null,
+  /** VoiceConsole 點擊證據 chip 時由 CaseDetail 消費並切換證據 tab */
+  voiceFocusEvidenceId: '',
 })
 
 export function parseClaims(token) {

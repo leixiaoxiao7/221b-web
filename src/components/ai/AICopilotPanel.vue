@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { session } from '../../session.js'
 import EventFeed from '../../EventFeed.vue'
+import VoiceConsole from './VoiceConsole.vue'
 import { chatWithAI } from '../../composables/useAIMock.js'
 
 // AI Copilot 面板：「AI 对话」Mock 多轮对话（待 M7 AI-Agent 接入）
@@ -102,6 +103,13 @@ async function sendMessage() {
         >
           事件流
         </button>
+        <button
+          type="button"
+          :class="{ active: activeTab === 'voice' }"
+          @click="activeTab = 'voice'"
+        >
+          語音
+        </button>
       </nav>
       <p class="cop-context">{{ contextLabel }}</p>
     </header>
@@ -182,6 +190,10 @@ async function sendMessage() {
     <!-- 事件流（真实 SSE，原样保留） -->
     <div v-show="activeTab === 'events'" class="events">
       <EventFeed />
+    </div>
+
+    <div v-show="activeTab === 'voice'" class="voice-tab-shell">
+      <VoiceConsole />
     </div>
   </aside>
 </template>
@@ -485,6 +497,13 @@ async function sendMessage() {
 
 /* 事件流 tab */
 .events {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.voice-tab-shell {
   flex: 1;
   display: flex;
   flex-direction: column;

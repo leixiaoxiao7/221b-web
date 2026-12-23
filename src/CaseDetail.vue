@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { session } from './session.js'
 import TabSummary from './TabSummary.vue'
 import TabEvidence from './TabEvidence.vue'
@@ -35,6 +35,21 @@ watch(
   () => session.caseId,
   () => {
     activeTab.value = 'summary'
+  },
+)
+
+watch(
+  () => session.voiceFocusEvidenceId,
+  (id) => {
+    if (!id) return
+    activeTab.value = 'evidence'
+    nextTick(() => {
+      const esc =
+        typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '')
+      const el = document.querySelector(`[data-evidence-id="${esc}"]`)
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      session.voiceFocusEvidenceId = ''
+    })
   },
 )
 
